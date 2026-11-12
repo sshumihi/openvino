@@ -92,17 +92,26 @@ std::size_t convert_index_copy_to_scatter_update(const std::shared_ptr<ov::Model
             continue;
         }
         row_shape.push_back(row);
-        const auto flat = [&](const ov::Output<ov::Node>& value, const std::vector<int64_t>& shape) {
-            const auto target = ov::op::v0::Constant::create(ov::element::i64, {shape.size()}, shape);
-            return std::make_shared<ov::op::v1::Reshape>(value, target, true)->output(0);
-        };
+        // New nodes are named after the replaced one: an NPUW_PLAN refers to nodes by name, and an unnamed node's
+        // name depends on how many nodes the process created before
+        const auto& name = seu->get_friendly_name();
+        const auto flat =
+            [&](const ov::Output<ov::Node>& value, const std::vector<int64_t>& shape, const std::string& as) {
+                const auto target = ov::op::v0::Constant::create(ov::element::i64, {shape.size()}, shape);
+                target->set_friendly_name(as + "/shape");
+                const auto reshape = std::make_shared<ov::op::v1::Reshape>(value, target, true);
+                reshape->set_friendly_name(as);
+                return reshape->output(0);
+            };
         const auto zero = ov::op::v0::Constant::create(ov::element::i64, {}, {0});
-        const auto scatter = std::make_shared<ov::op::v3::ScatterUpdate>(flat(seu->input_value(0), row_shape),
-                                                                         index,
-                                                                         flat(seu->input_value(2), row_shape),
-                                                                         zero);
-        const auto result = flat(scatter, full_shape).get_node_shared_ptr();
-        result->set_friendly_name(seu->get_friendly_name());
+        zero->set_friendly_name(name + "/axis");
+        const auto scatter =
+            std::make_shared<ov::op::v3::ScatterUpdate>(flat(seu->input_value(0), row_shape, name + "/data"),
+                                                        index,
+                                                        flat(seu->input_value(2), row_shape, name + "/updates"),
+                                                        zero);
+        scatter->set_friendly_name(name + "/rows");
+        const auto result = flat(scatter, full_shape, name).get_node_shared_ptr();
         ov::copy_runtime_info(seu, {scatter, result});
         ov::replace_node(seu, result);
         ++count;

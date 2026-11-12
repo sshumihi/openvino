@@ -2700,6 +2700,19 @@ ov::npuw::Partitioning ov::npuw::getPartitioning(const std::shared_ptr<ov::Model
     ov::npuw::Partitioning P;
     ov::npuw::PartitioningContext effective_ctx = ctx;
 
+    // A node that a pass created without a friendly name is named after its instance counter, which depends on
+    // everything the process created before it. A plan refers to nodes by name, so when a plan is read or written,
+    // such nodes are named by their topological position instead, which is the same in every process.
+    if (!cfg.get<::intel_npu::NPUW_PLAN>().empty() || !cfg.get<::intel_npu::NPUW_ONLINE_DUMP_PLAN>().empty()) {
+        std::size_t position = 0u;
+        for (auto& node : model->get_ordered_ops()) {
+            if (node->get_friendly_name() == node->get_name()) {
+                node->set_friendly_name("npuw_" + std::string(node->get_type_name()) + "_" + std::to_string(position));
+            }
+            ++position;
+        }
+    }
+
     // Try to load the partitioning plan...
     // Ensure all nodes in the model have unique friendly names before online partitioning.
     // The online partitioner and the subsequent bank-building steps (completeRepeating,
