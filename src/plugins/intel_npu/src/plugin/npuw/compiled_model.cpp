@@ -235,6 +235,21 @@ ov::AnyMap make_submodel_import_config(const std::string& device, const ::intel_
     return import_config;
 }
 
+// NPUW_SUBMODEL_CONFIG: "<idx>:<KEY>=<VALUE>[;<KEY>=<VALUE>...][,<idx>:...]", where <idx> may be "last".
+// A value runs from the first '=' to the next ';', so it may hold '=' and spaces, but not ',' or ';'.
+std::map<std::size_t, ov::AnyMap> parse_submodel_configs(const std::string& opt, std::size_t last_idx) {
+    std::map<std::size_t, ov::AnyMap> configs;
+    for (const auto& [idx, props] : ::intel_npu::OptionParser<std::map<std::string, std::string>>::parse(opt)) {
+        auto& config = configs[idx == "last" ? last_idx : ::intel_npu::OptionParser<std::size_t>::parse(idx)];
+        ::intel_npu::splitAndApply(props, ';', [&](std::string_view prop) {
+            const auto eq_pos = prop.find('=');
+            OPENVINO_ASSERT(eq_pos != std::string_view::npos, "NPUW_SUBMODEL_CONFIG: expected KEY=VALUE, got ", prop);
+            config[std::string(prop.substr(0, eq_pos))] = std::string(prop.substr(eq_pos + 1));
+        });
+    }
+    return configs;
+}
+
 ov::npuw::DeviceProperties get_properties_per_device(const std::shared_ptr<const ov::IPlugin>& plugin,
                                                      const std::string& device_priorities,
                                                      const ov::AnyMap& properties) {
@@ -819,6 +834,7 @@ ov::npuw::CompiledModel::CompiledModel(const std::shared_ptr<ov::Model>& model,
         fsd_opt.insert(last_pos, std::to_string(end_sub_idx));
     }
     forced_sub_devices = ::intel_npu::OptionParser<std::map<std::size_t, std::string>>::parse(fsd_opt);
+    m_submodel_configs = parse_submodel_configs(m_cfg.get<::intel_npu::NPUW_SUBMODEL_CONFIG>(), end_sub_idx - 1);
 
     // Exclude optimized out subgraphs from compilation target beforehand - otherwise we might get head and repeated
     // block in the same chunk
@@ -2230,16 +2246,16 @@ bool ov::npuw::CompiledModel::compile_for_success(std::size_t id, const std::vec
     // Captures the model as weak_ptr so that detach_memory() can truly release it when
     // no runtime fallback is expected. If the model has been cleared and failover fires
     // anyway, the lock() fails and the factory throws, which failsafe propagates correctly.
-    auto make_factory = [this](const std::shared_ptr<ov::Model>& model,
-                               const std::string& profile_suffix) -> ov::npuw::failsafe::CompiledModel::Factory {
+    auto make_factory = [this, id](const std::shared_ptr<ov::Model>& model,
+                                   const std::string& profile_suffix) -> ov::npuw::failsafe::CompiledModel::Factory {
         std::weak_ptr<ov::Model> weak_model = model;
-        return [this, weak_model, profile_suffix](const std::string& device) -> ov::SoPtr<ov::ICompiledModel> {
+        return [this, weak_model, profile_suffix, id](const std::string& device) -> ov::SoPtr<ov::ICompiledModel> {
             auto locked_model = weak_model.lock();
             OPENVINO_ASSERT(locked_model, "Failsafe factory: ov::Model was released before recompilation");
             ov::SoPtr<ov::ICompiledModel> compiled;
             // FIXME: Concurrent write access to the profile map, if compiled in parallel
             m_profile["compile/" + device + profile_suffix].record([&]() {
-                compiled = compile_submodel(locked_model, device);
+                compiled = compile_submodel(locked_model, device, id);
             });
             return compiled;
         };
@@ -2437,7 +2453,8 @@ bool ov::npuw::CompiledModel::compile_for_success(std::size_t id, const std::vec
 }
 
 ov::SoPtr<ov::ICompiledModel> ov::npuw::CompiledModel::compile_submodel(const std::shared_ptr<ov::Model>& submodel,
-                                                                        const std::string& device) {
+                                                                        const std::string& device,
+                                                                        std::optional<std::size_t> id) {
     auto plugin = get_npuw_plugin();
     auto core = plugin->get_core();
 
@@ -2450,6 +2467,18 @@ ov::SoPtr<ov::ICompiledModel> ov::npuw::CompiledModel::compile_submodel(const st
         std::lock_guard<std::mutex> lock(m_props_mutex);
         if (auto it = m_meta_devices.find(device); it != m_meta_devices.end()) {
             device_config = it->second;
+        }
+    }
+
+    if (id.has_value()) {
+        if (auto it = m_submodel_configs.find(id.value()); it != m_submodel_configs.end()) {
+            LOG_INFO("Subgraph[" << id.value() << "] takes extra compile properties from "
+                                 << ::intel_npu::NPUW_SUBMODEL_CONFIG().key() << ":");
+            LOG_BLOCK();
+            for (const auto& [key, value] : it->second) {
+                LOG_INFO(key << " = " << value.as<std::string>());
+                device_config[key] = value;
+            }
         }
     }
 
@@ -3147,6 +3176,7 @@ void ov::npuw::CompiledModel::implement_properties() {
     m_prop_to_opt.insert({BIND(use_npuw, NPU_USE_NPUW),
                           BIND(npuw::devices, NPUW_DEVICES),
                           BIND(npuw::submodel_device, NPUW_SUBMODEL_DEVICE),
+                          BIND(npuw::submodel_config, NPUW_SUBMODEL_CONFIG),
                           BIND(npuw::partitioning::online::pipeline, NPUW_ONLINE_PIPELINE),
                           BIND(npuw::partitioning::online::min_size, NPUW_ONLINE_MIN_SIZE),
                           BIND(npuw::partitioning::online::keep_blocks, NPUW_ONLINE_KEEP_BLOCKS),

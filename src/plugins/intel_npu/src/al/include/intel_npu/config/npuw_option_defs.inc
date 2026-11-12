@@ -1,6 +1,7 @@
 INTEL_NPU_NPUW_SIMPLE_OPT(NPU_USE_NPUW, bool, false, ov::intel_npu, use_npuw, "NPU_USE_NPUW", ROOT, EXPOSED, CACHED, ALL)
 INTEL_NPU_NPUW_SIMPLE_OPT(NPUW_DEVICES, std::string, "NPU,CPU", ov::intel_npu::npuw, devices, "NPUW_DEVICES", ROOT, EXPOSED, CACHED, ALL)
 INTEL_NPU_NPUW_SIMPLE_OPT(NPUW_SUBMODEL_DEVICE, std::string, "", ov::intel_npu::npuw, submodel_device, "NPUW_SUBMODEL_DEVICE", ROOT, EXPOSED, CACHED, ALL)
+INTEL_NPU_NPUW_SIMPLE_OPT(NPUW_SUBMODEL_CONFIG, std::string, "", ov::intel_npu::npuw, submodel_config, "NPUW_SUBMODEL_CONFIG", ROOT, EXPOSED, CACHED, ALL)
 INTEL_NPU_NPUW_SIMPLE_OPT(NPUW_ONLINE_PIPELINE, std::string, "REG", ov::intel_npu::npuw::partitioning::online, pipeline, "NPUW_ONLINE_PIPELINE", ROOT, EXPOSED, CACHED, ALL)
 INTEL_NPU_NPUW_SIMPLE_OPT(NPUW_ONLINE_AVOID, std::string, "", ov::intel_npu::npuw::partitioning::online, avoid, "NPUW_ONLINE_AVOID", ROOT, EXPOSED, CACHED, ALL)
 INTEL_NPU_NPUW_SIMPLE_OPT(NPUW_ONLINE_ISOLATE, std::string, "", ov::intel_npu::npuw::partitioning::online, isolate, "NPUW_ONLINE_ISOLATE", ROOT, EXPOSED, CACHED, ALL)

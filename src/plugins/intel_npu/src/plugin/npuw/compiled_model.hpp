@@ -159,7 +159,8 @@ private:
 
     bool compile_for_success(std::size_t id, const std::vector<std::string>& devices);
     ov::SoPtr<ov::ICompiledModel> compile_submodel(const std::shared_ptr<ov::Model>& submodel,
-                                                   const std::string& device);
+                                                   const std::string& device,
+                                                   std::optional<std::size_t> id = std::nullopt);
 
     void dump_on_fail(std::size_t id, const std::string& device_to_stry, const char* extra);
     std::string format_subgraph_name(std::size_t id, const std::string& funcall) const;
@@ -246,6 +247,8 @@ private:
         m_submodels_input_to_prev_output;
 
     DeviceProperties m_meta_devices;
+    // NPUW_SUBMODEL_CONFIG: properties added on top of the device config for the listed subgraphs only
+    std::map<std::size_t, ov::AnyMap> m_submodel_configs;
 
     // set_property() updates m_meta_devices and m_non_npuw_props at runtime, while failsafe
     // fallback compilation, infer request creation, get_property() and export may read them
