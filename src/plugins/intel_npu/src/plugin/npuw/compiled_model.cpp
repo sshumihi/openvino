@@ -255,8 +255,12 @@ ov::npuw::DeviceProperties get_properties_per_device(const std::shared_ptr<const
 
             // Do extra handling for the private NPU options
             if (ov::npuw::util::starts_with(device_name, "NPU")) {
+                // The custom-kernel keys are compiler options the NPU plugin doesn't list as supported, so
+                // get_supported_property drops them; without them a custom op can't compile.
+                static const std::set<std::string> custom_kernel_keys = {"OV_EXTENSION_LIB_PATH",
+                                                                         "OV_CUSTOM_KERNEL_CONFIG_PATH"};
                 for (auto&& opt : properties) {
-                    if (ov::npuw::util::starts_with(opt.first, "NPU")) {
+                    if (ov::npuw::util::starts_with(opt.first, "NPU") || custom_kernel_keys.count(opt.first) > 0) {
                         device_properties[device_name][opt.first] = opt.second;
                     }
                 }
